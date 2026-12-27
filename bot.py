@@ -89,6 +89,11 @@ from pathlib import Path
 # Verified 27 Dec 2026 via GET /v1/instruments?asset_class=crypto:
 # these seven are the USD perpetuals predicted.gg lists.
 UNIVERSE = ["BTC", "ETH", "SOL", "XRP", "ZEC", "NEAR", "HYPE"]
+# Venue qty increments from GET /v1/instruments (27 Dec 2026). Sell
+# orders carry qty, and the venue refuses a qty that is not a whole
+# multiple of the increment (seen live: a SOL short at 6 decimals).
+QTY_INCREMENT = {"BTC": 0.00001, "ETH": 0.0001, "SOL": 0.01,
+                 "XRP": 1.0, "ZEC": 0.01, "NEAR": 0.1, "HYPE": 0.01}
 START_EQUITY = 100_000.0
 WINDOW_END_UTC = 1798933680  # 2027-01-02T23:48:00Z
 
@@ -293,6 +298,12 @@ def save_state(state: dict) -> None:
     STATE_PATH.write_text(json.dumps(state))
 
 
+def round_qty(base: str, qty: float) -> float:
+    """Floor a qty to the venue increment (never round up a sell)."""
+    inc = QTY_INCREMENT[base]
+    return math.floor(qty / inc) * inc
+
+
 def place(base_url: str, key: str, commit8: str, state: dict,
           base: str, delta_usd: float, price: float) -> dict:
     """One tagged market order moving the position by delta_usd."""
@@ -310,8 +321,8 @@ def place(base_url: str, key: str, commit8: str, state: dict,
         payload["notional"] = f"{delta_usd:.2f}"
     else:
         payload["side"] = "sell"
-        qty = abs(delta_usd) / price
-        payload["qty"] = f"{qty:.6f}".rstrip("0").rstrip(".")
+        qty = round_qty(base, abs(delta_usd) / price)
+        payload["qty"] = f"{qty:.8f}".rstrip("0").rstrip(".")
     return api(base_url, key, "/v1/orders", payload)
 
 
